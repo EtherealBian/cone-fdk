@@ -43,7 +43,8 @@ std::vector<fdk::View> make_views(const std::vector<Pose> &poses) {
 
 float fdk_reconstruct(const Projections &proj, const Geometry &g, const std::vector<Pose> &poses,
                       Volume &out) {
-    const int batch = std::min(16, g.a), batches = fdk::ceildiv(g.a, batch);
+    constexpr int batch = 16;
+    const int batches = fdk::ceildiv(g.a, batch);
     const size_t pixels = size_t(g.v) * g.u, voxels = size_t(g.n) * g.n * g.n;
     fdk::Stages stages(g, batch, make_views(poses));
     Device<float> volume(voxels);

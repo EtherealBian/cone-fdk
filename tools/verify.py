@@ -36,9 +36,9 @@ def independent_fdk(folder):
     return itk.array_from_image(filt.GetOutput())
 
 
-def norm_diff(a, b):
+def squared_distance(a, b):
     d = np.asarray(a, dtype=np.float64) - b
-    return np.sqrt(np.sum(d * d, dtype=np.float64))
+    return np.sum(d * d, dtype=np.float64)
 
 
 def verify(exe, folder):
@@ -64,7 +64,7 @@ def verify(exe, folder):
     actual = np.fromfile(volume, "<f4").reshape(N, N, N)
     diff2 = ref2 = 0.0
     for a, b in zip(actual, ref, strict=True):
-        diff2 += norm_diff(a, b) ** 2
+        diff2 += squared_distance(a, b)
         ref2 += np.sum(np.square(b, dtype=np.float64))
     rel = np.sqrt(diff2 / ref2)
     if not np.isfinite(rel) or rel > LIMIT:
@@ -75,7 +75,8 @@ def verify(exe, folder):
         i = N // 3
         a, b = (np.take(v, i, axis=axis) for v in (actual, ref))
         alternatives = (np.take(ref, N - 1 - i, axis=axis), b[::-1], b[:, ::-1], b.T)
-        if not all(norm_diff(a, b) < norm_diff(a, other) for other in alternatives):
+        aligned = squared_distance(a, b)
+        if not all(aligned < squared_distance(a, other) for other in alternatives):
             raise ValueError(f"slice orientation mismatch on storage axis {axis}")
     print("backproject_ms:", kernels, "median:", statistics.median(kernels))
     print(

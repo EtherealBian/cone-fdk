@@ -1,0 +1,226 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="536" viewBox="0 0 1160 536" role="img" aria-labelledby="title desc">
+<title id="title">ConeFDK：胸部投影的采集与 CUDA 反投影</title>
+<desc id="desc">左侧是射线源、胸廓和探测器的几何示意。右侧从三维网格中取一列，说明一个线程怎样复用水平投影坐标来更新沿 Y 排列的 16 个体素。下方按实际执行顺序说明强度转换、行滤波与反投影。图中没有患者影像。</desc>
+<defs>
+  <linearGradient id="paper" x1="0%" y1="0%" x2="100%" y2="100%" gradientUnits="objectBoundingBox"><stop stop-color="#fcfaf4"/><stop offset="1" stop-color="#f1f4ef"/></linearGradient>
+  <linearGradient id="beam"><stop stop-color="#e98f3e" stop-opacity=".45"/><stop offset="1" stop-color="#f0bc7b" stop-opacity=".09"/></linearGradient>
+  <linearGradient id="lung" x1="0%" y1="0%" x2="100%" y2="100%"><stop stop-color="#c5e3dc"/><stop offset="1" stop-color="#83b9b3"/></linearGradient>
+  <linearGradient id="glass" x1="0%" y1="0%" x2="100%" y2="100%"><stop stop-color="#e5f5ef"/><stop offset="1" stop-color="#81b9b2"/></linearGradient>
+  <g id="lungPair" stroke-linejoin="round">
+    <path d="M-9 -69 C-21 -78 -47 -50 -56 -12 C-65 21 -66 54 -55 63 C-44 69 -20 56 -10 46 C-3 39 -6 23 -6 12 C-6 2 -2 -10 -5 -28 C-9 -47 -4 -61 -9 -69Z M9 -69 C23 -77 44 -51 53 -19 C63 11 68 44 58 60 C52 70 30 58 19 53 C10 49 15 38 12 30 C9 23 2 22 3 12 C2 -4 9 -13 9 -26 C10 -42 3 -61 9 -69Z" fill="url(#lung)" stroke="#346b6c" stroke-width="1.8"/>
+    <path d="M0 -87 Q-1 -58 0 -43 M0 -43 Q-11 -35 -24 -21 M0 -43 Q14 -35 24 -21" fill="none" stroke="#457d7e" stroke-width="5" stroke-linecap="round"/>
+    <g fill="none" stroke="#4d8a87" stroke-width="1.7" stroke-linecap="round"><path id="branch" d="M-24 -22 Q-33 -10 -41 18 L-48 42 M-27 -16 Q-39 -17 -45 -8 M-33 -4 L-49 9 M-37 7 L-30 31 L-30 46 M-40 15 L-51 23 M-44 28 L-39 39 M-21 -25 L-22 -48 M-24 -16 L-16 -6 L-17 9"/><use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#branch" transform="scale(-1 1)"/></g>
+    <path d="M-55 19 Q-39 12 -24 -1 M20 14 Q43 16 55 27" fill="none" stroke="#5e9994" stroke-width="1.3"/>
+  </g>
+</defs>
+<g font-family="'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" fill="#173b40">
+<rect x="1" y="1" width="1158" height="534" rx="18" fill="url(#paper)" stroke="#cbd6cf"/>
+
+<text x="38" y="52" font-size="31" font-weight="650">锥束怎样穿过胸廓？</text>
+<text x="39" y="82" font-size="17" fill="#50686a">644 幅实测投影，各自对应一个扫描角度和探测器偏移。</text>
+<text x="620" y="52" font-size="31" font-weight="650">一个线程，16 个体素</text>
+<text x="621" y="82" font-size="17" fill="#50686a">固定 X、Z；沿 Y 更新一列体素，共用放大率和水平坐标 u。</text>
+<path d="M588 30 V379" stroke="#c3cfca" stroke-dasharray="2 6"/>
+<g id="acquisition">
+<ellipse cx="291" cy="260" rx="220" ry="61" fill="none" stroke="#a0b4af" stroke-width="1.3" stroke-dasharray="4 6"/>
+<polyline points="511.0,260.0 515.0,260.0" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="507.7,270.6 511.6,271.1" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="497.7,280.9 501.5,281.9" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="481.5,290.5 485.0,292.0" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="459.5,299.2 462.6,301.1" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="432.4,306.7 435.0,309.0" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="401.0,312.8 403.0,315.4" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="366.2,317.3 367.6,320.1" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="329.2,320.1 329.9,323.0" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="291.0,321.0 291.0,324.0" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="252.8,320.1 252.1,323.0" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="215.8,317.3 214.4,320.1" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="181.0,312.8 179.0,315.4" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="149.6,306.7 147.0,309.0" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="122.5,299.2 119.4,301.1" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="100.5,290.5 97.0,292.0" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="84.3,280.9 80.5,281.9" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="74.3,270.6 70.4,271.1" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="71.0,260.0 67.0,260.0" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="74.3,249.4 70.4,248.9" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="84.3,239.1 80.5,238.1" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="100.5,229.5 97.0,228.0" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="122.5,220.8 119.4,218.9" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="149.6,213.3 147.0,211.0" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="181.0,207.2 179.0,204.6" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="215.8,202.7 214.4,199.9" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="252.8,199.9 252.1,197.0" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="291.0,199.0 291.0,196.0" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="329.2,199.9 329.9,197.0" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="366.2,202.7 367.6,199.9" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="401.0,207.2 403.0,204.6" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="432.4,213.3 435.0,211.0" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="459.5,220.8 462.6,218.9" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="481.5,229.5 485.0,228.0" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="497.7,239.1 501.5,238.1" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polyline points="507.7,249.4 511.6,248.9" fill="none" stroke="#a8bab3" stroke-width="1"/>
+<polygon points="66.0,240.0 480.0,158.0 480.0,320.0" fill="url(#beam)"/>
+<polygon points="66.0,240.0 413.0,191.0 413.0,353.0" fill="url(#beam)"/>
+<polyline points="66.0,240.0 413.0,191.0" fill="none" stroke="#c9894b" stroke-width="1.05" opacity=".59"/>
+<polyline points="66.0,240.0 480.0,158.0" fill="none" stroke="#c9894b" stroke-width="1.05" opacity=".59"/>
+<polyline points="66.0,240.0 480.0,320.0" fill="none" stroke="#c9894b" stroke-width="1.05" opacity=".59"/>
+<polyline points="66.0,240.0 413.0,353.0" fill="none" stroke="#c9894b" stroke-width="1.05" opacity=".59"/>
+<g transform="translate(277 230)">
+<path d="M-64 -60 C-78 -37 -87 18 -76 59 C-69 78 -39 79 0 78 C36 79 64 79 74 62 C87 31 79 -27 63 -57 C46 -76 22 -82 0 -80 C-24 -82 -47 -74 -64 -60Z" fill="#d6e9e1" fill-opacity=".54" stroke="#94b5a9" stroke-width="1.5"/>
+<use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#lungPair"/>
+<path d="M-47 -55 Q-44 -42 -13 -37 M47 -55 Q44 -42 13 -37" fill="none" stroke="#f6f9e9" stroke-opacity=".64" stroke-width="2"/>
+<path d="M-58 -39 Q-55 -26 -13 -21 M58 -39 Q55 -26 13 -21" fill="none" stroke="#f6f9e9" stroke-opacity=".64" stroke-width="2"/>
+<path d="M-66 -23 Q-63 -10 -13 -5 M66 -23 Q63 -10 13 -5" fill="none" stroke="#f6f9e9" stroke-opacity=".64" stroke-width="2"/>
+<path d="M-72 -7 Q-69 6 -13 11 M72 -7 Q69 6 13 11" fill="none" stroke="#f6f9e9" stroke-opacity=".64" stroke-width="2"/>
+<path d="M-74 9 Q-71 22 -13 27 M74 9 Q71 22 13 27" fill="none" stroke="#f6f9e9" stroke-opacity=".64" stroke-width="2"/>
+<path d="M-72 25 Q-69 38 -13 43 M72 25 Q69 38 13 43" fill="none" stroke="#f6f9e9" stroke-opacity=".64" stroke-width="2"/>
+<path d="M-65 41 Q-62 54 -13 59 M65 41 Q62 54 13 59" fill="none" stroke="#f6f9e9" stroke-opacity=".64" stroke-width="2"/>
+</g>
+<polyline points="66.0,240.0 446.0,255.0" fill="none" stroke="#a77745" stroke-dasharray="5 5" stroke-width="1.2"/>
+<polygon points="418.0,193.0 485.0,160.0 485.0,322.0 418.0,355.0" fill="#719b94" stroke="#42756e"/>
+<polygon points="413.0,191.0 480.0,158.0 480.0,320.0 413.0,353.0" fill="url(#glass)" fill-opacity=".93" stroke="#376d68" stroke-width="2"/>
+<polyline points="418.6,188.2 418.6,350.2" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="413.0,204.5 480.0,171.5" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="424.2,185.5 424.2,347.5" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="413.0,218.0 480.0,185.0" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="429.8,182.8 429.8,344.8" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="413.0,231.5 480.0,198.5" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="435.3,180.0 435.3,342.0" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="413.0,245.0 480.0,212.0" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="440.9,177.2 440.9,339.2" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="413.0,258.5 480.0,225.5" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="446.5,174.5 446.5,336.5" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="413.0,272.0 480.0,239.0" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="452.1,171.8 452.1,333.8" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="413.0,285.5 480.0,252.5" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="457.7,169.0 457.7,331.0" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="413.0,299.0 480.0,266.0" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="463.2,166.2 463.2,328.2" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="413.0,312.5 480.0,279.5" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="468.8,163.5 468.8,325.5" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="413.0,326.0 480.0,293.0" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="474.4,160.8 474.4,322.8" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<polyline points="413.0,339.5 480.0,306.5" fill="none" stroke="#4f8a82" opacity=".45" stroke-width=".9"/>
+<path d="M36 228 L50 223 L67 234 V247 L54 251 L36 241 Z" fill="#c1cdbe" stroke="#58726a" stroke-width="1.2"/>
+<path d="M36 228 L53 239 L67 234 M53 239 V251" fill="none" stroke="#58726a"/>
+<ellipse cx="66" cy="240" rx="4" ry="4" fill="#be682c" stroke="#fff9e9" stroke-width="1.4"/>
+<polyline points="67.0,231.0 67.0,190.0 91.0,174.0" fill="none" stroke="#536f6a"/>
+<text x="91" y="169" font-size="16" fill="#4b6567">射线源</text>
+<polyline points="476.0,163.0 490.0,142.0 501.0,142.0" fill="none" stroke="#536f6a"/>
+<text x="453" y="133" font-size="17" font-weight="650">512 × 512</text>
+<text x="489" y="179" font-size="15" fill="#4b6567">探测器</text>
+<path d="M135 305 Q167 318 200 321 l-8 -5 M200 321 l-10 3" fill="none" stroke="#497875" stroke-width="1.6"/>
+<text x="98" y="347" font-size="16" fill="#4b6567">扫描轨迹</text>
+<text x="271" y="373" font-size="15" text-anchor="middle" fill="#58716f">几何示意 · 非患者影像</text>
+</g>
+<g id="backprojection">
+<polygon points="756.0,171.0 850.0,212.0 763.0,254.0 669.0,213.0" fill="#dce9db" stroke="#517e77" stroke-width="1.3"/>
+<polygon points="669.0,213.0 763.0,254.0 763.0,380.0 669.0,339.0" fill="#afcfc1" stroke="#517e77" stroke-width="1.3"/>
+<polygon points="850.0,212.0 763.0,254.0 763.0,380.0 850.0,338.0" fill="#82ada5" stroke="#517e77" stroke-width="1.3"/>
+<polyline points="763.8,174.4 676.8,216.4 676.8,342.4" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="748.8,174.5 842.8,215.5 842.8,341.5" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="669.0,223.5 763.0,264.5 850.0,222.5" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="771.7,177.8 684.7,219.8 684.7,345.8" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="741.5,178.0 835.5,219.0 835.5,345.0" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="669.0,234.0 763.0,275.0 850.0,233.0" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="779.5,181.2 692.5,223.2 692.5,349.2" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="734.2,181.5 828.2,222.5 828.2,348.5" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="669.0,244.5 763.0,285.5 850.0,243.5" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="787.3,184.7 700.3,226.7 700.3,352.7" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="727.0,185.0 821.0,226.0 821.0,352.0" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="669.0,255.0 763.0,296.0 850.0,254.0" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="795.2,188.1 708.2,230.1 708.2,356.1" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="719.8,188.5 813.8,229.5 813.8,355.5" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="669.0,265.5 763.0,306.5 850.0,264.5" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="803.0,191.5 716.0,233.5 716.0,359.5" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="712.5,192.0 806.5,233.0 806.5,359.0" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="669.0,276.0 763.0,317.0 850.0,275.0" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="810.8,194.9 723.8,236.9 723.8,362.9" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="705.2,195.5 799.2,236.5 799.2,362.5" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="669.0,286.5 763.0,327.5 850.0,285.5" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="818.7,198.3 731.7,240.3 731.7,366.3" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="698.0,199.0 792.0,240.0 792.0,366.0" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="669.0,297.0 763.0,338.0 850.0,296.0" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="826.5,201.8 739.5,243.8 739.5,369.8" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="690.8,202.5 784.8,243.5 784.8,369.5" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="669.0,307.5 763.0,348.5 850.0,306.5" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="834.3,205.2 747.3,247.2 747.3,373.2" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="683.5,206.0 777.5,247.0 777.5,373.0" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="669.0,318.0 763.0,359.0 850.0,317.0" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="842.2,208.6 755.2,250.6 755.2,376.6" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="676.2,209.5 770.2,250.5 770.2,376.5" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polyline points="669.0,328.5 763.0,369.5 850.0,327.5" fill="none" stroke="#f0f5e9" opacity=".72" stroke-width=".9"/>
+<polygon points="816.9,265.8 810.0,269.1 810.0,279.8 816.9,276.5" fill="#ffcc7d" stroke="#855124" stroke-width="1.6"/>
+<polyline points="818.9,270.8 914.0,218.0 954.0,218.0" fill="none" stroke="#9d682e" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="666" y="147" font-size="28" font-family="Georgia,serif" fill="#264e4d">256³</text>
+<text x="666" y="168" font-size="15" fill="#4b6567">重建网格</text>
+<path d="M634 314 v-32 m-3 6 3 -6 3 6 M634 314 l17 8 M634 314 l-15 8" fill="none" stroke="#64817a" stroke-width="1.5"/>
+<text x="626" y="275" font-size="13" >Y</text>
+<text x="653" y="329" font-size="13" >X</text>
+<text x="608" y="329" font-size="13" >Z</text>
+<polygon points="960.0,287.5 972.0,292.5 972.0,300.5 960.0,295.5" fill="#db9552" stroke="#a86b39" stroke-width=".65"/>
+<polygon points="972.0,292.5 985.0,286.5 985.0,294.5 972.0,300.5" fill="#b57942" stroke="#946137" stroke-width=".65"/>
+<polygon points="960.0,287.5 972.0,282.5 985.0,286.5 972.0,292.5" fill="#f8c789" stroke="#bd854f" stroke-width=".7"/>
+<polygon points="960.0,278.2 972.0,283.2 972.0,291.2 960.0,286.2" fill="#db9552" stroke="#a86b39" stroke-width=".65"/>
+<polygon points="972.0,283.2 985.0,277.2 985.0,285.2 972.0,291.2" fill="#b57942" stroke="#946137" stroke-width=".65"/>
+<polygon points="960.0,278.2 972.0,273.2 985.0,277.2 972.0,283.2" fill="#f8c789" stroke="#bd854f" stroke-width=".7"/>
+<polygon points="960.0,268.9 972.0,273.9 972.0,281.9 960.0,276.9" fill="#db9552" stroke="#a86b39" stroke-width=".65"/>
+<polygon points="972.0,273.9 985.0,267.9 985.0,275.9 972.0,281.9" fill="#b57942" stroke="#946137" stroke-width=".65"/>
+<polygon points="960.0,268.9 972.0,263.9 985.0,267.9 972.0,273.9" fill="#f8c789" stroke="#bd854f" stroke-width=".7"/>
+<polygon points="960.0,259.6 972.0,264.6 972.0,272.6 960.0,267.6" fill="#c1854a" stroke="#a86b39" stroke-width=".65"/>
+<polygon points="972.0,264.6 985.0,258.6 985.0,266.6 972.0,272.6" fill="#b57942" stroke="#946137" stroke-width=".65"/>
+<polygon points="960.0,259.6 972.0,254.6 985.0,258.6 972.0,264.6" fill="#f8c789" stroke="#bd854f" stroke-width=".7"/>
+<polygon points="960.0,250.3 972.0,255.3 972.0,263.3 960.0,258.3" fill="#db9552" stroke="#a86b39" stroke-width=".65"/>
+<polygon points="972.0,255.3 985.0,249.3 985.0,257.3 972.0,263.3" fill="#b57942" stroke="#946137" stroke-width=".65"/>
+<polygon points="960.0,250.3 972.0,245.3 985.0,249.3 972.0,255.3" fill="#f8c789" stroke="#bd854f" stroke-width=".7"/>
+<polygon points="960.0,241.0 972.0,246.0 972.0,254.0 960.0,249.0" fill="#db9552" stroke="#a86b39" stroke-width=".65"/>
+<polygon points="972.0,246.0 985.0,240.0 985.0,248.0 972.0,254.0" fill="#b57942" stroke="#946137" stroke-width=".65"/>
+<polygon points="960.0,241.0 972.0,236.0 985.0,240.0 972.0,246.0" fill="#f8c789" stroke="#bd854f" stroke-width=".7"/>
+<polygon points="960.0,231.7 972.0,236.7 972.0,244.7 960.0,239.7" fill="#db9552" stroke="#a86b39" stroke-width=".65"/>
+<polygon points="972.0,236.7 985.0,230.7 985.0,238.7 972.0,244.7" fill="#b57942" stroke="#946137" stroke-width=".65"/>
+<polygon points="960.0,231.7 972.0,226.7 985.0,230.7 972.0,236.7" fill="#f8c789" stroke="#bd854f" stroke-width=".7"/>
+<polygon points="960.0,222.4 972.0,227.4 972.0,235.4 960.0,230.4" fill="#c1854a" stroke="#a86b39" stroke-width=".65"/>
+<polygon points="972.0,227.4 985.0,221.4 985.0,229.4 972.0,235.4" fill="#b57942" stroke="#946137" stroke-width=".65"/>
+<polygon points="960.0,222.4 972.0,217.4 985.0,221.4 972.0,227.4" fill="#f8c789" stroke="#bd854f" stroke-width=".7"/>
+<polygon points="960.0,213.1 972.0,218.1 972.0,226.1 960.0,221.1" fill="#db9552" stroke="#a86b39" stroke-width=".65"/>
+<polygon points="972.0,218.1 985.0,212.1 985.0,220.1 972.0,226.1" fill="#b57942" stroke="#946137" stroke-width=".65"/>
+<polygon points="960.0,213.1 972.0,208.1 985.0,212.1 972.0,218.1" fill="#f8c789" stroke="#bd854f" stroke-width=".7"/>
+<polygon points="960.0,203.8 972.0,208.8 972.0,216.8 960.0,211.8" fill="#db9552" stroke="#a86b39" stroke-width=".65"/>
+<polygon points="972.0,208.8 985.0,202.8 985.0,210.8 972.0,216.8" fill="#b57942" stroke="#946137" stroke-width=".65"/>
+<polygon points="960.0,203.8 972.0,198.8 985.0,202.8 972.0,208.8" fill="#f8c789" stroke="#bd854f" stroke-width=".7"/>
+<polygon points="960.0,194.5 972.0,199.5 972.0,207.5 960.0,202.5" fill="#db9552" stroke="#a86b39" stroke-width=".65"/>
+<polygon points="972.0,199.5 985.0,193.5 985.0,201.5 972.0,207.5" fill="#b57942" stroke="#946137" stroke-width=".65"/>
+<polygon points="960.0,194.5 972.0,189.5 985.0,193.5 972.0,199.5" fill="#f8c789" stroke="#bd854f" stroke-width=".7"/>
+<polygon points="960.0,185.2 972.0,190.2 972.0,198.2 960.0,193.2" fill="#c1854a" stroke="#a86b39" stroke-width=".65"/>
+<polygon points="972.0,190.2 985.0,184.2 985.0,192.2 972.0,198.2" fill="#b57942" stroke="#946137" stroke-width=".65"/>
+<polygon points="960.0,185.2 972.0,180.2 985.0,184.2 972.0,190.2" fill="#f8c789" stroke="#bd854f" stroke-width=".7"/>
+<polygon points="960.0,175.9 972.0,180.9 972.0,188.9 960.0,183.9" fill="#db9552" stroke="#a86b39" stroke-width=".65"/>
+<polygon points="972.0,180.9 985.0,174.9 985.0,182.9 972.0,188.9" fill="#b57942" stroke="#946137" stroke-width=".65"/>
+<polygon points="960.0,175.9 972.0,170.9 985.0,174.9 972.0,180.9" fill="#f8c789" stroke="#bd854f" stroke-width=".7"/>
+<polygon points="960.0,166.6 972.0,171.6 972.0,179.6 960.0,174.6" fill="#db9552" stroke="#a86b39" stroke-width=".65"/>
+<polygon points="972.0,171.6 985.0,165.6 985.0,173.6 972.0,179.6" fill="#b57942" stroke="#946137" stroke-width=".65"/>
+<polygon points="960.0,166.6 972.0,161.6 985.0,165.6 972.0,171.6" fill="#f8c789" stroke="#bd854f" stroke-width=".7"/>
+<polygon points="960.0,157.3 972.0,162.3 972.0,170.3 960.0,165.3" fill="#db9552" stroke="#a86b39" stroke-width=".65"/>
+<polygon points="972.0,162.3 985.0,156.3 985.0,164.3 972.0,170.3" fill="#b57942" stroke="#946137" stroke-width=".65"/>
+<polygon points="960.0,157.3 972.0,152.3 985.0,156.3 972.0,162.3" fill="#f8c789" stroke="#bd854f" stroke-width=".7"/>
+<polygon points="960.0,148.0 972.0,153.0 972.0,161.0 960.0,156.0" fill="#c1854a" stroke="#a86b39" stroke-width=".65"/>
+<polygon points="972.0,153.0 985.0,147.0 985.0,155.0 972.0,161.0" fill="#b57942" stroke="#946137" stroke-width=".65"/>
+<polygon points="960.0,148.0 972.0,143.0 985.0,147.0 972.0,153.0" fill="#f8c789" stroke="#bd854f" stroke-width=".7"/>
+<path d="M999 144 h7 v156 h-7" fill="none" stroke="#90653e" stroke-width="1.3"/>
+<text x="1017" y="215" font-size="32" font-family="Georgia,serif" fill="#875327">16</text>
+<text x="1018" y="240" font-size="16" fill="#765334">个体素</text>
+<text x="932" y="328" font-size="16" fill="#586e66">沿 Y 轴展开</text>
+</g>
+<path d="M1 398 H1159 V517 Q1159 535 1141 535 H19 Q1 535 1 517 Z" fill="#193f44"/>
+<text x="36" y="435" font-size="17" font-family="Georgia,serif" fill="#eed29d">01</text>
+<text x="36" y="469" font-size="24" font-weight="600" fill="#fbf9ed">透射强度 → 线积分</text>
+<text x="36" y="503" font-size="16" fill="#cfdfdb">透射强度只取一次负对数。</text>
+<text x="395" y="435" font-size="17" font-family="Georgia,serif" fill="#eed29d">02</text>
+<text x="395" y="469" font-size="24" font-weight="600" fill="#fbf9ed">逐行 Ram-Lak 滤波</text>
+<text x="395" y="503" font-size="16" fill="#cfdfdb">每批最多 16 幅投影，共用 cuFFT plan。</text>
+<text x="792" y="435" font-size="17" font-family="Georgia,serif" fill="#eed29d">03</text>
+<text x="792" y="469" font-size="24" font-weight="600" fill="#fbf9ed">双线性插值反投影</text>
+<text x="792" y="503" font-size="16" fill="#cfdfdb">各视角贡献累加到同一 256³ 体积。</text>
+<path d="M365 427 V504" stroke="#517175"/>
+<path d="M762 427 V504" stroke="#517175"/>
+</g></svg>
