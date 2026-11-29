@@ -17,9 +17,15 @@
 
 Release 构建，预热 1 次、正式运行 5 次，两项耗时分别取中位数。**反投影**是 41 批 kernel 的 CUDA event 耗时之和，不含滤波；**端到端**从 CLI 启动到写完体积并退出，含初始化、文件读写与传输，不含下载、格式转换或参考重建。重复读写使用系统页缓存。
 
+### 重建切片
+
+![POPI 胸部 CBCT 重建切片：左侧沿 Y 轴逐层浏览 X–Z 平面，右侧橙线标出所在层。](assets/popi-volume-sweep.gif)
+
+从同一个 CUDA 重建体积沿 Y 轴每隔三层取一帧，共 86 帧，全部使用相同灰度窗。橙线移动代表切片位置变化，不代表呼吸运动。数据来源与署名见下方「数据、验证与限制」。
+
 ## 在 Spark 上复现
 
-从仓库根目录执行以下命令。需要 CMake ≥ 3.24、C++17、CUDA Toolkit 和 Python ≥ 3.11。所有医学数据保存在仓库外的 `CASE` 目录。
+从仓库根目录执行以下命令。需要 CMake ≥ 3.24、C++17、CUDA Toolkit 和 Python ≥ 3.11。原始投影、帧表与完整体积保存在仓库外的 `CASE` 目录。
 
 <details>
 <summary>首次运行：下载这一例的投影、逐帧记录和扫描几何</summary>
@@ -62,6 +68,6 @@ build/venv/bin/python tools/verify.py ./build/cone-fdk "$CASE"
 
 **怎样判定算对。** [独立验证](tools/verify.py)对齐线积分、几何、权重、未加窗 Ram-Lak 滤波、体素网格和尺度。在整个 320 mm 立方视野上计算 `‖CUDA − RTK‖₂ / ‖RTK‖₂`，不裁剪、不配准、不拟合强度。事先设定的阈值为 **0.1%**，给 FP32 滤波、插值及跨视角累加留出余量；三个轴的非中心切片还须排除反向、镜像和转置。
 
-**适用范围。** 结果仅代表这一次静态重建。呼吸运动和探测器截断可能引入伪影；输出未经 HU 标定，不用于临床诊断。仓库不分发患者数据或重建体积。
+**适用范围。** 结果仅代表这一次静态重建。呼吸运动和探测器截断可能引入伪影；输出未经 HU 标定，不用于临床诊断。仓库仅展示上述切片预览，不分发原始投影、患者帧表或完整重建体积。
 
 数据由法国里昂 Léon Bérard Cancer Center 和 CREATIS Laboratory 提供。[使用与引用说明](https://github.com/open-vv/popi-model/blob/master/popi-model.md)：J. Vandemeulebroucke、D. Sarrut、P. Clarysse，*The POPI-model, a point-validated pixel-based breathing thorax model*，ICCR 2007。
