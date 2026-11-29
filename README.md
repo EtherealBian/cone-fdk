@@ -2,13 +2,14 @@
 
 在 **NVIDIA DGX Spark（GB10）** 上，用 C++/CUDA 实现 [Feldkamp–Davis–Kress（FDK）重建](https://doi.org/10.1364/JOSAA.1.000612)：将一例 POPI 扫描的 644 幅胸部实测投影合为一个静态体积。原生重建只依赖 CUDA Runtime 和 cuFFT；RTK 只用于独立验证。
 
-![POPI 胸部 CBCT 重建：从不同视角观察同一局部肺区的半透明体渲染。](assets/popi-lung-orbit.gif)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/popi-reconstruction-plate.png">
+  <img src="assets/popi-reconstruction-plate.gif" width="1080" alt="左：POPI 胸部实测投影重建的局部肺区随视角旋转；右：锥束采集几何，以及 CUDA 线程沿 Y 轴更新 16 个体素的示意。下方是从透射强度到反投影的处理顺序。">
+</picture>
 
-**局部肺区体渲染。** 从同一个 256³ 重建体积取景，旋转一周以展示轮廓和内部纹理。颜色和透明度用于显示；转动的是视角，体积本身保持不变。
+左侧是同一静态重建体积的不同视角，颜色与透明度用于显示；右侧是[采集与反投影原理图（矢量版）](assets/cone-beam.svg)。
 
 ## CUDA 怎样完成重建？
-
-![锥束从射线源穿过胸廓投向平板探测器；右侧放大一个 CUDA 线程沿 Y 轴处理的 16 个体素。原创原理图，非患者切片。](assets/cone-beam.svg)
 
 - **滤波：一批最多 16 幅投影。** 对探测器像素施加锥束权重，每行从 512 点补零到 1,024 点，用同一个 cuFFT plan 做正变换、乘离散 Ram-Lak 频响、再逆变换。最后一批只有 4 幅有效投影。
 - **反投影：一个线程更新 16 个体素。** 对固定的 X、Z，同一视角下沿 Y 的体素具有相同的放大率和探测器横坐标 `u`。线程只算一次这两个量，再逐体素求 `v`、做双线性插值，在线程内累加。相邻线程沿 X 写回连续内存。见[反投影 kernel](src/backproject.cu) 和[滤波实现](src/filter.cu)。
