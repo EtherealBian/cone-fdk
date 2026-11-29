@@ -2,9 +2,13 @@
 
 在 **NVIDIA DGX Spark（GB10）** 上，用 C++/CUDA 实现 [Feldkamp–Davis–Kress（FDK）重建](https://doi.org/10.1364/JOSAA.1.000612)：将一例 POPI 扫描的 644 幅胸部实测投影合为一个静态体积。原生重建只依赖 CUDA Runtime 和 cuFFT；RTK 只用于独立验证。
 
-![锥束从射线源穿过胸廓投向平板探测器；右侧放大一个 CUDA 线程沿 Y 轴处理的 16 个体素。原创原理图，非患者切片。](assets/cone-beam.svg)
+![POPI 胸部 CBCT 重建：从不同视角观察同一局部肺区的半透明体渲染。](assets/popi-lung-orbit.gif)
+
+**局部肺区体渲染。** 从同一个 256³ 重建体积取景，旋转一周以展示轮廓和内部纹理。颜色和透明度用于显示；转动的是视角，体积本身保持不变。
 
 ## CUDA 怎样完成重建？
+
+![锥束从射线源穿过胸廓投向平板探测器；右侧放大一个 CUDA 线程沿 Y 轴处理的 16 个体素。原创原理图，非患者切片。](assets/cone-beam.svg)
 
 - **滤波：一批最多 16 幅投影。** 对探测器像素施加锥束权重，每行从 512 点补零到 1,024 点，用同一个 cuFFT plan 做正变换、乘离散 Ram-Lak 频响、再逆变换。最后一批只有 4 幅有效投影。
 - **反投影：一个线程更新 16 个体素。** 对固定的 X、Z，同一视角下沿 Y 的体素具有相同的放大率和探测器横坐标 `u`。线程只算一次这两个量，再逐体素求 `v`、做双线性插值，在线程内累加。相邻线程沿 X 写回连续内存。见[反投影 kernel](src/backproject.cu) 和[滤波实现](src/filter.cu)。
@@ -16,12 +20,6 @@
 | 644 × 512 × 512 | 256³ · 1.25 mm | GB10 / 13.0.88 | 46.45 ms | 979.38 ms | 0.01761% |
 
 Release 构建，预热 1 次、正式运行 5 次，两项耗时分别取中位数。**反投影**是 41 批 kernel 的 CUDA event 耗时之和，不含滤波；**端到端**从 CLI 启动到写完体积并退出，含初始化、文件读写与传输，不含下载、格式转换或参考重建。重复读写使用系统页缓存。
-
-### 重建切片
-
-![POPI 胸部 CBCT 重建切片：左侧沿 Y 轴逐层浏览 X–Z 平面，右侧橙线标出所在层。](assets/popi-volume-sweep.gif)
-
-从同一个 CUDA 重建体积沿 Y 轴每隔三层取一帧，共 86 帧，全部使用相同灰度窗。橙线移动代表切片位置变化，不代表呼吸运动。数据来源与署名见下方「数据、验证与限制」。
 
 ## 在 Spark 上复现
 
@@ -68,6 +66,6 @@ build/venv/bin/python tools/verify.py ./build/cone-fdk "$CASE"
 
 **怎样判定算对。** [独立验证](tools/verify.py)对齐线积分、几何、权重、未加窗 Ram-Lak 滤波、体素网格和尺度。在整个 320 mm 立方视野上计算 `‖CUDA − RTK‖₂ / ‖RTK‖₂`，不裁剪、不配准、不拟合强度。事先设定的阈值为 **0.1%**，给 FP32 滤波、插值及跨视角累加留出余量；三个轴的非中心切片还须排除反向、镜像和转置。
 
-**适用范围。** 结果仅代表这一次静态重建。呼吸运动和探测器截断可能引入伪影；输出未经 HU 标定，不用于临床诊断。仓库仅展示上述切片预览，不分发原始投影、患者帧表或完整重建体积。
+**适用范围。** 结果仅代表这一次静态重建。呼吸运动和探测器截断可能引入伪影；输出未经 HU 标定，不用于临床诊断。仓库仅展示局部肺区体渲染，不分发原始投影、患者帧表或完整重建体积。
 
 数据由法国里昂 Léon Bérard Cancer Center 和 CREATIS Laboratory 提供。[使用与引用说明](https://github.com/open-vv/popi-model/blob/master/popi-model.md)：J. Vandemeulebroucke、D. Sarrut、P. Clarysse，*The POPI-model, a point-validated pixel-based breathing thorax model*，ICCR 2007。
